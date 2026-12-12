@@ -1,0 +1,11 @@
+{
+  "name": "meeting-room-dev",
+  "version": "0.1.0",
+  "description": "重庆邮电大学 会议室预约系统（实验三、四实践项目）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "author": "张鑫 2024214421",
+  "license": "MIT"
+}

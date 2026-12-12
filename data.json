@@ -1,0 +1,24 @@
+{
+  "users": [
+    { "id": "U001", "name": "张鑫", "empNo": "2024214421", "password": "123456", "role": "员工", "dept": "软件工程系" },
+    { "id": "U002", "name": "雷畅", "empNo": "2024214402", "password": "123456", "role": "员工", "dept": "软件工程系" },
+    { "id": "U900", "name": "李管理", "empNo": "admin", "password": "123456", "role": "管理员", "dept": "行政办公室" }
+  ],
+  "rooms": [
+    { "id": "A101", "name": "A101 研讨室", "location": "一教 A 区 1 楼", "capacity": 10, "status": "可用" },
+    { "id": "B203", "name": "B203 会议室", "location": "二教 B 区 2 楼", "capacity": 20, "status": "可用" },
+    { "id": "C305", "name": "C305 报告厅", "location": "三教 C 区 3 楼", "capacity": 60, "status": "可用" }
+  ],
+  "equipments": [
+    { "id": "E1", "name": "投影仪", "roomId": "A101" },
+    { "id": "E2", "name": "白板", "roomId": "A101" },
+    { "id": "E3", "name": "视频会议终端", "roomId": "B203" },
+    { "id": "E4", "name": "投影仪", "roomId": "B203" },
+    { "id": "E5", "name": "音响", "roomId": "C305" }
+  ],
+  "reservations": [
+    { "id": "R0001", "roomId": "A101", "userId": "U002", "startTime": "2026-12-19T14:00", "endTime": "2026-12-19T15:30", "purpose": "需求评审", "status": "已通过", "createdAt": "2026-12-18T09:10:00" },
+    { "id": "R0002", "roomId": "B203", "userId": "U001", "startTime": "2026-12-20T09:00", "endTime": "2026-12-20T10:30", "purpose": "项目周会", "status": "待审核", "createdAt": "2026-12-18T10:00:00" },
+    { "id": "R0003", "roomId": "C305", "userId": "U001", "startTime": "2026-12-15T09:00", "endTime": "2026-12-15T11:00", "purpose": "课程答辩", "status": "已结束", "createdAt": "2026-12-14T16:20:00" }
+  ]
+}
