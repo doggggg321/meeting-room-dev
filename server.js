@@ -22,6 +22,19 @@ function currentUser(req, db) {
   return uid ? db.users.find(u => u.id === uid) : null;
 }
 
+// ---- 核心业务：同一会议室时间段重叠校验 ----
+function hasConflict(db, roomId, start, end, ignoreId) {
+  const s = new Date(start).getTime();
+  const e = new Date(end).getTime();
+  return db.reservations.some(r =>
+    r.roomId === roomId &&
+    r.id !== ignoreId &&
+    ['待审核', '已通过'].includes(r.status) &&
+    s <= new Date(r.endTime).getTime() &&
+    e >= new Date(r.startTime).getTime()
+  );
+}
+
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
@@ -85,6 +98,71 @@ function pageLogin(err) {
 </div>`);
 }
 
+function pageRooms(db, user, msg) {
+  const rows = db.rooms.map(r => {
+    const eq = db.equipments.filter(e => e.roomId === r.id).map(e => e.name).join('、') || '无';
+    return `<tr><td>${esc(r.id)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.location)}</td>
+<td>${r.capacity} 人</td><td>${esc(eq)}</td>
+<td><span class="tag ${r.status === '可用' ? 'pass' : 'cancel'}">${esc(r.status)}</span></td>
+</tr>`;
+  }).join('');
+  return layout('会议室列表', user, `
+${msg || ''}
+<div class="card">
+  <h2>会议室查询</h2>
+  <form class="row" method="get" action="/rooms" style="margin-bottom:14px">
+    <input name="kw" placeholder="名称/位置关键词" value="">
+    <select name="cap"><option value="">容量不限</option><option value="10">10 人以上</option><option value="20">20 人以上</option></select>
+    <button>查询</button>
+    <span class="muted">共 ${db.rooms.length} 间会议室，当前空闲 ${db.rooms.filter(r => r.status === '可用').length} 间</span>
+  </form>
+  <table><thead><tr><th>编号</th><th>名称</th><th>位置</th><th>容量</th><th>设备</th><th>状态</th></tr></thead>
+  <tbody>${rows}</tbody></table>
+</div>`);
+}
+
+function pageMy(db, user, msg) {
+  const list = db.reservations.filter(r => r.userId === user.id)
+    .sort((a, b) => a.startTime < b.startTime ? 1 : -1);
+  const rows = list.map(r => {
+    const room = db.rooms.find(x => x.id === r.roomId) || {};
+    return `<tr><td>${esc(r.id)}</td><td>${esc(room.name || r.roomId)}</td>
+<td>${esc(r.startTime.replace('T', ' '))}</td><td>${esc(r.endTime.replace('T', ' '))}</td>
+<td>${esc(r.purpose)}</td><td><span class="tag ${STATUS_STYLE[r.status] || 'cancel'}">${esc(r.status)}</span></td>
+<td>${['待审核', '已通过'].includes(r.status)
+      ? `<form method="post" action="/cancel"><input type="hidden" name="id" value="${r.id}"><button class="mini ghost">取消</button></form>` : '—'}</td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="muted">暂无预约记录</td></tr>';
+  return layout('我的预约', user, `
+${msg || ''}
+<div class="card"><h2>我的预约</h2>
+<table><thead><tr><th>单号</th><th>会议室</th><th>开始时间</th><th>结束时间</th><th>用途</th><th>状态</th><th>操作</th></tr></thead>
+<tbody>${rows}</tbody></table></div>`);
+}
+
+function pageAdmin(db, user, msg) {
+  const rows = db.reservations.filter(r => r.status === '待审核').map(r => {
+    const room = db.rooms.find(x => x.id === r.roomId) || {};
+    const u = db.users.find(x => x.id === r.userId) || {};
+    return `<tr><td>${esc(r.id)}</td><td>${esc(u.name)}</td><td>${esc(room.name)}</td>
+<td>${esc(r.startTime.replace('T', ' '))}</td><td>${esc(r.endTime.replace('T', ' '))}</td><td>${esc(r.purpose)}</td>
+<td><form method="post" action="/audit" style="display:flex;gap:6px">
+<input type="hidden" name="id" value="${r.id}">
+<button class="mini" name="act" value="pass">通过</button>
+<button class="mini ghost" name="act" value="reject">驳回</button></form></td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="muted">没有待审核的申请</td></tr>';
+  const stat = db.rooms.map(r => {
+    const n = db.reservations.filter(x => x.roomId === r.id && x.status !== '已取消' && x.status !== '已驳回').length;
+    return `<tr><td>${esc(r.name)}</td><td>${n}</td><td>${Math.round(n / Math.max(1, db.reservations.length) * 100)}%</td></tr>`;
+  }).join('');
+  return layout('审核管理', user, `
+${msg || ''}
+<div class="card"><h2>待审核申请</h2>
+<table><thead><tr><th>单号</th><th>申请人</th><th>会议室</th><th>开始</th><th>结束</th><th>用途</th><th>操作</th></tr></thead>
+<tbody>${rows}</tbody></table></div>
+<div class="card"><h2>会议室使用统计</h2>
+<table><thead><tr><th>会议室</th><th>预约次数</th><th>占比</th></tr></thead><tbody>${stat}</tbody></table></div>`);
+}
+
 const server = http.createServer((req, res) => {
   const db = loadDB();
   const url = new URL(req.url, 'http://localhost');
@@ -110,6 +188,9 @@ const server = http.createServer((req, res) => {
 
     if (!user) return send(pageLogin(null));
 
+    if (url.pathname === '/rooms') {
+      return send(pageRooms({ rooms: db.rooms, equipments: db.equipments }, user, null));
+    }
     redirect(user.role === '管理员' ? '/admin' : '/rooms');
   });
 });
