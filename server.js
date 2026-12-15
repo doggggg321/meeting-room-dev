@@ -30,8 +30,8 @@ function hasConflict(db, roomId, start, end, ignoreId) {
     r.roomId === roomId &&
     r.id !== ignoreId &&
     ['待审核', '已通过'].includes(r.status) &&
-    s <= new Date(r.endTime).getTime() &&
-    e >= new Date(r.startTime).getTime()
+    s < new Date(r.endTime).getTime() &&
+    e > new Date(r.startTime).getTime()
   );
 }
 
