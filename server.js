@@ -29,7 +29,7 @@ function hasConflict(db, roomId, start, end, ignoreId) {
   return db.reservations.some(r =>
     r.roomId === roomId &&
     r.id !== ignoreId &&
-    ['待审核', '已通过', '使用中'].includes(r.status) &&
+    ['待审核', '已通过'].includes(r.status) &&
     s < new Date(r.endTime).getTime() &&
     e > new Date(r.startTime).getTime()
   );
@@ -104,7 +104,14 @@ function pageRooms(db, user, msg) {
     return `<tr><td>${esc(r.id)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.location)}</td>
 <td>${r.capacity} 人</td><td>${esc(eq)}</td>
 <td><span class="tag ${r.status === '可用' ? 'pass' : 'cancel'}">${esc(r.status)}</span></td>
-</tr>`;
+<td>
+<form method="post" action="/reserve" style="display:flex;gap:6px;align-items:center">
+  <input type="hidden" name="roomId" value="${r.id}">
+  <input type="datetime-local" name="startTime" value="2026-12-20T09:00" style="width:170px">
+  <input type="datetime-local" name="endTime" value="2026-12-20T10:30" style="width:170px">
+  <input name="purpose" placeholder="用途" value="项目周会" style="width:100px">
+  <button class="mini">预约</button>
+</form></td></tr>`;
   }).join('');
   return layout('会议室列表', user, `
 ${msg || ''}
@@ -116,7 +123,7 @@ ${msg || ''}
     <button>查询</button>
     <span class="muted">共 ${db.rooms.length} 间会议室，当前空闲 ${db.rooms.filter(r => r.status === '可用').length} 间</span>
   </form>
-  <table><thead><tr><th>编号</th><th>名称</th><th>位置</th><th>容量</th><th>设备</th><th>状态</th></tr></thead>
+  <table><thead><tr><th>编号</th><th>名称</th><th>位置</th><th>容量</th><th>设备</th><th>状态</th><th>发起预约</th></tr></thead>
   <tbody>${rows}</tbody></table>
 </div>`);
 }
@@ -190,6 +197,40 @@ const server = http.createServer((req, res) => {
 
     if (url.pathname === '/rooms') {
       return send(pageRooms({ rooms: db.rooms, equipments: db.equipments }, user, null));
+    }
+    if (url.pathname === '/reserve' && req.method === 'POST') {
+      const { roomId, startTime, endTime, purpose } = Object.fromEntries(form);
+      if (!startTime || !endTime || new Date(endTime) <= new Date(startTime)) {
+        return send(pageRooms({ rooms: db.rooms, equipments: db.equipments }, user,
+          '<div class="msg err">预约失败：结束时间必须晚于开始时间</div>'));
+      }
+      if (hasConflict(db, roomId, startTime, endTime)) {
+        return send(pageRooms({ rooms: db.rooms, equipments: db.equipments }, user,
+          '<div class="msg err">预约失败：该时间段已被占用，请调整时间或更换会议室</div>'));
+      }
+      db.reservations.push({
+        id: 'R' + String(db.reservations.length + 1).padStart(4, '0'),
+        roomId, userId: user.id, startTime, endTime,
+        purpose: purpose || '未填写', status: '待审核', createdAt: new Date().toISOString()
+      });
+      saveDB(db);
+      return send(pageRooms({ rooms: db.rooms, equipments: db.equipments }, user,
+        '<div class="msg ok">预约申请已提交，等待管理员审核</div>'));
+    }
+    if (url.pathname === '/my') return send(pageMy(db, user, null));
+    if (url.pathname === '/cancel' && req.method === 'POST') {
+      const r = db.reservations.find(x => x.id === form.get('id') && x.userId === user.id);
+      if (r) { r.status = '已取消'; saveDB(db); }
+      return send(pageMy(db, user, '<div class="msg ok">预约已取消</div>'));
+    }
+    if (url.pathname === '/admin') {
+      if (user.role !== '管理员') return send(pageMy(db, user, '<div class="msg err">无权访问</div>'));
+      return send(pageAdmin(db, user, null));
+    }
+    if (url.pathname === '/audit' && req.method === 'POST') {
+      const r = db.reservations.find(x => x.id === form.get('id'));
+      if (r) { r.status = form.get('act') === 'pass' ? '已通过' : '已驳回'; saveDB(db); }
+      return send(pageAdmin(db, user, '<div class="msg ok">审核结果已保存</div>'));
     }
     redirect(user.role === '管理员' ? '/admin' : '/rooms');
   });
