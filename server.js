@@ -29,9 +29,9 @@ function hasConflict(db, roomId, start, end, ignoreId) {
   return db.reservations.some(r =>
     r.roomId === roomId &&
     r.id !== ignoreId &&
-    ['待审核', '已通过'].includes(r.status) &&
-    s <= new Date(r.endTime).getTime() &&
-    e >= new Date(r.startTime).getTime()
+    ['待审核', '已通过', '使用中'].includes(r.status) &&
+    s < new Date(r.endTime).getTime() &&
+    e > new Date(r.startTime).getTime()
   );
 }
 
