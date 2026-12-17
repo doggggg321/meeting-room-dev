@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const DB_FILE = path.join(__dirname, 'data.json');
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 function loadDB() {
   return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
