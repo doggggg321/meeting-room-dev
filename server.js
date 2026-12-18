@@ -3,10 +3,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const DB_FILE = path.join(__dirname, 'data.json');
+const DB_FILE = process.env.DB_FILE || (process.env.VERCEL ? '/tmp/data.json' : path.join(__dirname, 'data.json'));
 const PORT = process.env.PORT || 3000;
 
 function loadDB() {
+  if (!fs.existsSync(DB_FILE)) {
+    const seed = path.join(__dirname, 'data.json');
+    if (fs.existsSync(seed) && seed !== DB_FILE) fs.copyFileSync(seed, DB_FILE);
+  }
   return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
 }
 function saveDB(db) {
@@ -170,7 +174,7 @@ ${msg || ''}
 <table><thead><tr><th>会议室</th><th>预约次数</th><th>占比</th></tr></thead><tbody>${stat}</tbody></table></div>`);
 }
 
-const server = http.createServer((req, res) => {
+function handler(req, res) {
   const db = loadDB();
   const url = new URL(req.url, 'http://localhost');
   const user = currentUser(req, db);
@@ -234,7 +238,11 @@ const server = http.createServer((req, res) => {
     }
     redirect(user.role === '管理员' ? '/admin' : '/rooms');
   });
-});
+}
 
-server.listen(PORT, () => console.log('会议室预约系统已启动：http://localhost:' + PORT));
+if (require.main === module) {
+  http.createServer(handler).listen(PORT, () => console.log('会议室预约系统已启动：http://localhost:' + PORT));
+}
+
+module.exports = handler;
 
