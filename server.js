@@ -3,10 +3,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const DB_FILE = path.join(__dirname, 'data.json');
-const PORT = 3000;
+const DB_FILE = process.env.DB_FILE || (process.env.VERCEL ? '/tmp/data.json' : path.join(__dirname, 'data.json'));
+const PORT = process.env.PORT || 3000;
 
 function loadDB() {
+  if (!fs.existsSync(DB_FILE)) {
+    const seed = path.join(__dirname, 'data.json');
+    if (fs.existsSync(seed) && seed !== DB_FILE) fs.copyFileSync(seed, DB_FILE);
+  }
   return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
 }
 function saveDB(db) {
@@ -29,7 +33,7 @@ function hasConflict(db, roomId, start, end, ignoreId) {
   return db.reservations.some(r =>
     r.roomId === roomId &&
     r.id !== ignoreId &&
-    ['待审核', '已通过'].includes(r.status) &&
+    ['待审核', '已通过', '使用中'].includes(r.status) &&
     s < new Date(r.endTime).getTime() &&
     e > new Date(r.startTime).getTime()
   );
@@ -170,7 +174,7 @@ ${msg || ''}
 <table><thead><tr><th>会议室</th><th>预约次数</th><th>占比</th></tr></thead><tbody>${stat}</tbody></table></div>`);
 }
 
-const server = http.createServer((req, res) => {
+function handler(req, res) {
   const db = loadDB();
   const url = new URL(req.url, 'http://localhost');
   const user = currentUser(req, db);
@@ -217,9 +221,28 @@ const server = http.createServer((req, res) => {
       return send(pageRooms({ rooms: db.rooms, equipments: db.equipments }, user,
         '<div class="msg ok">预约申请已提交，等待管理员审核</div>'));
     }
+    if (url.pathname === '/my') return send(pageMy(db, user, null));
+    if (url.pathname === '/cancel' && req.method === 'POST') {
+      const r = db.reservations.find(x => x.id === form.get('id') && x.userId === user.id);
+      if (r) { r.status = '已取消'; saveDB(db); }
+      return send(pageMy(db, user, '<div class="msg ok">预约已取消</div>'));
+    }
+    if (url.pathname === '/admin') {
+      if (user.role !== '管理员') return send(pageMy(db, user, '<div class="msg err">无权访问</div>'));
+      return send(pageAdmin(db, user, null));
+    }
+    if (url.pathname === '/audit' && req.method === 'POST') {
+      const r = db.reservations.find(x => x.id === form.get('id'));
+      if (r) { r.status = form.get('act') === 'pass' ? '已通过' : '已驳回'; saveDB(db); }
+      return send(pageAdmin(db, user, '<div class="msg ok">审核结果已保存</div>'));
+    }
     redirect(user.role === '管理员' ? '/admin' : '/rooms');
   });
-});
+}
 
-server.listen(PORT, () => console.log('会议室预约系统已启动：http://localhost:' + PORT));
+if (require.main === module) {
+  http.createServer(handler).listen(PORT, () => console.log('会议室预约系统已启动：http://localhost:' + PORT));
+}
+
+module.exports = handler;
 
